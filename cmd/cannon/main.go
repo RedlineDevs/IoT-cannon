@@ -2,13 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
+
 	"github.com/RedlineDevs/iot-cannon/internal/metrics"
+	"github.com/RedlineDevs/iot-cannon/internal/network"
 	"github.com/RedlineDevs/iot-cannon/internal/simulation"
 )
 
@@ -34,16 +39,7 @@ func main() {
 	fmt.Printf("  Devices: %d\n", *devices)
 	fmt.Printf("  Rate:    %s\n", *rate)
 
-	transport := &http.Transport{
-		MaxIdleConns:        *devices,
-		MaxIdleConnsPerHost: *devices,
-		IdleConnTimeout:     90 * time.Second,
-	}
-
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   10 * time.Second,
-	}
+	client := network.NewClient(*devices)
 
 	aggregator := metrics.NewAggregator(*devices * 2)
 	go aggregator.Run()
@@ -51,12 +47,21 @@ func main() {
 
 	payloadGen := &simulation.JSONPayloadGenerator{}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	for i := 0; i < *devices; i++ {
 		go func(id int) {
 			dev := simulation.NewDevice(id)
 			dev.InitialJitter()
 
 			for {
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+
 				dev.Step()
 
 				data, err := payloadGen.Generate(dev)
@@ -65,8 +70,10 @@ func main() {
 					continue
 				}
 
-				req, err := http.NewRequest("POST", *target, bytes.NewBuffer(data))
+				reqCtx, reqCancel := context.WithTimeout(ctx, 10*time.Second)
+				req, err := http.NewRequestWithContext(reqCtx, "POST", *target, bytes.NewBuffer(data))
 				if err != nil {
+					reqCancel()
 					time.Sleep(*rate)
 					continue
 				}
@@ -75,6 +82,7 @@ func main() {
 				start := time.Now()
 				resp, err := client.Do(req)
 				elapsed := time.Since(start)
+				reqCancel()
 
 				code := 500
 				if err == nil {
@@ -98,5 +106,26 @@ func main() {
 		}(i)
 	}
 
-	select {}
+	// Setup graceful shutdown signal handling
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+
+	select {
+	case <-sigChan:
+		fmt.Println("\nReceived interrupt signal. Shutting down cannon...")
+		cancel() // Signal all goroutines to stop
+		
+		// Stop the aggregator from printing dynamically
+		aggregator.Stop()
+		
+		// Wait a moment for final metrics to flush to the channel (Gotta let the last batch finish)
+		time.Sleep(500 * time.Millisecond)
+		
+		fmt.Printf("\n--- IoT Cannon Run Summary ---\n")
+		fmt.Printf("Total Requests Sent: %d\n", aggregator.TotalRequests())
+		fmt.Printf("Total Errors:        %d\n", aggregator.TotalErrors())
+		fmt.Printf("Final Error Rate:    %.2f%%\n", aggregator.ErrorRate())
+		fmt.Printf("Overall P99 Latency: %s\n", aggregator.P99())
+		os.Exit(0)
+	}
 }

@@ -12,12 +12,21 @@ type Shot struct {
 }
 
 type Aggregator struct {
-	shots chan Shot
+	shots   chan Shot
+	stop    chan struct{}
+	
+	// Metrics state
+	totalReqs   uint64
+	totalErrs   uint64
+	latencies   []time.Duration
+	lastP99     time.Duration
+	lastErrRate float64
 }
 
 func NewAggregator(bufferSize int) *Aggregator {
 	return &Aggregator{
 		shots: make(chan Shot, bufferSize),
+		stop:  make(chan struct{}),
 	}
 }
 
@@ -25,48 +34,65 @@ func (a *Aggregator) Record() chan<- Shot {
 	return a.shots
 }
 
-func (a *Aggregator) Run() {
-	var totalRequests uint64
-	var totalErrors uint64
-	var latencies []time.Duration
+func (a *Aggregator) Stop() {
+	close(a.stop)
+}
 
+func (a *Aggregator) TotalRequests() uint64 {
+	return a.totalReqs
+}
+
+func (a *Aggregator) TotalErrors() uint64 {
+	return a.totalErrs
+}
+
+func (a *Aggregator) ErrorRate() float64 {
+	return a.lastErrRate
+}
+
+func (a *Aggregator) P99() time.Duration {
+	return a.lastP99
+}
+
+func (a *Aggregator) Run() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
 	for {
 		select {
+		case <-a.stop:
+			return
+
 		case s := <-a.shots:
-			totalRequests++
+			a.totalReqs++
 			if s.Code >= 400 {
-				totalErrors++
+				a.totalErrs++
 			}
-			latencies = append(latencies, s.Latency)
+			a.latencies = append(a.latencies, s.Latency)
 
 		case <-ticker.C:
 			fmt.Print("\033[H\033[2J")
 
-			var p99 time.Duration
-			if len(latencies) > 0 {
-				sort.Slice(latencies, func(i, j int) bool {
-					return latencies[i] < latencies[j]
+			if len(a.latencies) > 0 {
+				sort.Slice(a.latencies, func(i, j int) bool {
+					return a.latencies[i] < a.latencies[j]
 				})
 
-				idx := int(float64(len(latencies)) * 0.99)
-				p99 = latencies[idx]
+				idx := int(float64(len(a.latencies)) * 0.99)
+				a.lastP99 = a.latencies[idx]
 			}
 
-			errorRate := 0.0
-			if totalRequests > 0 {
-				errorRate = (float64(totalErrors) / float64(totalRequests)) * 100
+			if a.totalReqs > 0 {
+				a.lastErrRate = (float64(a.totalErrs) / float64(a.totalReqs)) * 100
 			}
 
 			fmt.Printf("--- IoT Cannon Terminal ---\n")
-			fmt.Printf("Total Requests: %d\n", totalRequests)
-			fmt.Printf("Error Rate:     %.2f%%\n", errorRate)
-			fmt.Printf("P99 Latency:    %s\n", p99)
-			fmt.Printf("Window Size:    %d\n", len(latencies))
+			fmt.Printf("Total Requests: %d\n", a.totalReqs)
+			fmt.Printf("Error Rate:     %.2f%%\n", a.lastErrRate)
+			fmt.Printf("P99 Latency:    %s\n", a.lastP99)
+			fmt.Printf("Window Size:    %d\n", len(a.latencies))
 
-			latencies = latencies[:0]
+			a.latencies = a.latencies[:0]
 		}
 	}
 }
