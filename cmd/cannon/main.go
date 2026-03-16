@@ -1,11 +1,19 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"math/rand"
 	"os"
 	"time"
 )
+
+type Device struct {
+	ID string `json:"id"`
+	X  int    `json:"x"`
+	Y  int    `json:"y"`
+}
 
 func main() {
 	target := flag.String("target", "", "Target URL to shoot at")
@@ -28,4 +36,28 @@ func main() {
 	fmt.Printf("  Target:  %s\n", *target)
 	fmt.Printf("  Devices: %d\n", *devices)
 	fmt.Printf("  Rate:    %s\n", *rate)
+
+	for i := 0; i < *devices; i++ {
+		go func(id int) {
+			dev := Device{
+				ID: fmt.Sprintf("dev-%d", id),
+				X:  rand.Intn(1000),
+				Y:  rand.Intn(1000),
+			}
+
+			time.Sleep(time.Duration(rand.Intn(1000)) * time.Millisecond)
+
+			for {
+				dev.X += rand.Intn(11) - 5
+				dev.Y += rand.Intn(11) - 5
+
+				data, _ := json.Marshal(dev)
+				fmt.Println(string(data))
+
+				time.Sleep(*rate)
+			}
+		}(i)
+	}
+
+	select {}
 }
