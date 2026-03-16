@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -21,6 +22,7 @@ func main() {
 	target := flag.String("target", "", "Target URL to shoot at")
 	devices := flag.Int("devices", 10, "Number of concurrent IoT devices")
 	rate := flag.Duration("rate", time.Second, "Reporting rate per device")
+	debug := flag.Bool("debug", false, "Enable debug logging (prints first 5 response bodies)")
 
 	flag.Parse()
 
@@ -49,6 +51,8 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	var debugCount atomic.Uint32
 
 	for i := 0; i < *devices; i++ {
 		go func(id int) {
@@ -87,7 +91,12 @@ func main() {
 				code := 500
 				if err == nil {
 					code = resp.StatusCode
-					io.Copy(io.Discard, resp.Body)
+					if *debug && debugCount.Add(1) <= 5 {
+						bodyBytes, _ := io.ReadAll(resp.Body)
+						fmt.Printf("DEBUG [dev-%d]: Response Body: %s\n", id, string(bodyBytes))
+					} else {
+						io.Copy(io.Discard, resp.Body)
+					}
 					resp.Body.Close()
 				}
 
