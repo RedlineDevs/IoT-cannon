@@ -2,22 +2,16 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"math/rand"
 	"net/http"
 	"os"
 	"sort"
 	"time"
-)
 
-type Device struct {
-	ID string `json:"id"`
-	X  int    `json:"x"`
-	Y  int    `json:"y"`
-}
+	"github.com/RedlineDevs/iot-cannon/internal/simulation"
+)
 
 type Shot struct {
 	Code    int
@@ -58,25 +52,17 @@ func main() {
 	}
 
 	shots := make(chan Shot, *devices*2)
+	payloadGen := &simulation.JSONPayloadGenerator{}
 
 	for i := 0; i < *devices; i++ {
 		go func(id int) {
-			source := rand.NewSource(time.Now().UnixNano() + int64(id))
-			rng := rand.New(source)
-
-			dev := Device{
-				ID: fmt.Sprintf("dev-%d", id),
-				X:  rng.Intn(1000),
-				Y:  rng.Intn(1000),
-			}
-
-			time.Sleep(time.Duration(rng.Intn(1000)) * time.Millisecond)
+			dev := simulation.NewDevice(id)
+			dev.InitialJitter()
 
 			for {
-				dev.X += rng.Intn(11) - 5
-				dev.Y += rng.Intn(11) - 5
+				dev.Step()
 
-				data, err := json.Marshal(dev)
+				data, err := payloadGen.Generate(dev)
 				if err != nil {
 					time.Sleep(*rate)
 					continue
