@@ -10,7 +10,12 @@ Most load testers just fire static HTTP requests. This one spawns a "crowd" of i
    `go run cmd/dummy/main.go`
 
 2. **Fire the cannon:**
-   `go run cmd/cannon/main.go --target http://localhost:8080/ingest --devices 2000`
+   `go run cmd/cannon/main.go --target http://localhost:8080/ingest --devices 2000 -rate 2s`
+
+### Flags
+* `-target` (string): The URL you are shooting at. (Required)
+* `-devices` (int): How many concurrent devices to simulate. Default is `10`.
+* `-rate` (duration): How often each device fires a request (e.g., `1s`, `500ms`, `2m`). Default is `1s`.
 
 It prints a live dashboard to your terminal so you can see if your API is keeping up or dying under load.
 
