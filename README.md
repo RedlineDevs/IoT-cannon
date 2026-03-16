@@ -7,12 +7,13 @@ Most load testers just fire static HTTP requests. This one spawns a "crowd" of i
 ## How to use
 
 1. **Fire up the target server (dummy):**
-   `go run cmd/dummy/main.go`
+   `make run-server`
 
 2. **Fire the cannon:**
-   `go run cmd/cannon/main.go --target http://localhost:8080/ingest --devices 2000 -rate 2s`
+   `make run-cannon`
 
-### Flags
+### Flags (Manual Run)
+If running directly via `go run cmd/cannon/main.go`, these are available:
 * `-target` (string): The URL you are shooting at. (Required)
 * `-devices` (int): How many concurrent devices to simulate. Default is `10`.
 * `-rate` (duration): How often each device fires a request (e.g., `1s`, `500ms`, `2m`). Default is `1s`.
